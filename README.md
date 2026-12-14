@@ -2,6 +2,8 @@
 
 Monitor de espaços vazios em prateleiras com visão computacional e IoT.
 
+**Autores:** Italo Henrique Soares dos Santos, Lucas de Souza Bueno e Rodrigo Reis do Valle.
+ 
 Um ESP32-CAM fotografa periodicamente uma caixa ou prateleira dividida em seções e envia as imagens por Wi-Fi para um servidor Python. O servidor calcula, com OpenCV, a porcentagem de ocupação de cada seção e a classifica como **vazia**, **parcial** ou **cheia**. O acompanhamento e o controle são feitos remotamente por uma interface web, e os alertas de seção vazia chegam pelo Telegram.
 
 O projeto foi desenvolvido como prova de conceito na disciplina PISH II, com foco em baixo custo: o hardware é apenas o kit ESP32-CAM, sem componentes externos.
