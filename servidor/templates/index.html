@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monitor de Caixas | POC</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<style>
+  #vista { position: relative; line-height: 0; background: #111; }
+  #vista img { width: 100%; min-height: 240px; }
+  #vista canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #vista.ativo canvas { cursor: crosshair; }
+  .sec .pct { font-size: 1.8rem; font-weight: 700; line-height: 1.1; }
+</style>
+</head>
+<body class="bg-light">
+
+<nav class="navbar navbar-dark bg-dark px-3">
+  <span class="navbar-brand">Monitor de Espaços Vazios</span>
+  <small class="text-warning" id="status"></small>
+</nav>
+
+<div class="container-fluid py-3">
+  <div class="row g-3">
+    <!-- coluna esquerda: imagem + historico -->
+    <div class="col-lg-7">
+      <div class="card mb-3">
+        <div class="card-header fw-semibold">Imagem da câmera (ESP32-CAM)</div>
+        <div class="card-body">
+          <div id="vista" class="rounded overflow-hidden">
+            <img id="img" src="/stream" alt="aguardando imagem da câmera…"><canvas id="cv"></canvas>
+          </div>
+          <div id="dica" class="form-text mt-2" style="min-height:1.3em"></div>
+          <div class="d-flex flex-wrap gap-2 mt-2">
+            <button class="btn btn-primary btn-sm" onclick="calibrar()">Calibrar (caixa vazia)</button>
+            <button class="btn btn-outline-secondary btn-sm" onclick="modoDesenho()">Nova seção</button>
+            <button class="btn btn-outline-secondary btn-sm" onclick="grade()">Gerar grade</button>
+            <button class="btn btn-outline-secondary btn-sm" onclick="modoAmostra()">Usar cor do fundo</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header fw-semibold">Histórico de mudanças</div>
+        <div class="card-body p-0">
+          <table class="table table-sm table-striped mb-0">
+            <thead><tr><th class="ps-3">Hora</th><th>Seção</th><th>De</th><th>Para</th></tr></thead>
+            <tbody id="hist"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- coluna direita: secoes + configuracao -->
+    <div class="col-lg-5">
+      <div class="card mb-3">
+        <div class="card-header fw-semibold">
+          Seções
+        </div>
+        <div class="card-body"><div class="row g-2" id="secoes"></div></div>
+      </div>
+      <div class="card mb-3">
+        <div class="card-header fw-semibold d-flex justify-content-between align-items-center">
+          Telegram <span id="tg_badge" class="badge text-bg-secondary fw-normal"></span>
+        </div>
+        <div class="card-body">
+          <div id="tg_info" class="small text-muted mb-2"></div>
+          <div class="form-check form-switch mb-2">
+            <input id="telegram_ativo" class="form-check-input" type="checkbox" onchange="salvarTelegram()">
+            <label class="form-check-label small" for="telegram_ativo">Alertas automáticos</label>
+          </div>
+          <div class="row g-2">
+            <div class="col-6"><label class="form-label small">Alertar seção vazia após (min)</label>
+              <input id="alerta_vazio_min" type="number" class="form-control form-control-sm" min="0.5" step="0.5"></div>
+            <div class="col-6"><label class="form-label small">Câmera offline após (min)</label>
+              <input id="offline_min" type="number" class="form-control form-control-sm" min="0.5" step="0.5"></div>
+          </div>
+          <div class="d-flex flex-wrap gap-2 mt-3">
+            <button class="btn btn-primary btn-sm" onclick="enviarStatus()">Enviar status agora</button>
+            <button class="btn btn-outline-secondary btn-sm" onclick="salvarTelegram()">Salvar alertas</button>
+          </div>
+          <div id="tg_msg" class="small mt-2"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header fw-semibold">Controle remoto da câmera</div>
+        <div class="card-body">
+          <div class="row g-2 align-items-end">
+            <div class="col-6"><label class="form-label small">Intervalo entre fotos (s)</label>
+              <input id="intervalo_s" type="number" class="form-control form-control-sm" min="0.3" max="60" step="0.1"></div>
+            <div class="col-6"><div class="form-check form-switch mb-1">
+              <input id="flash" class="form-check-input" type="checkbox" onchange="salvarConfig()">
+              <label class="form-check-label small" for="flash">Flash ligado na foto</label></div></div>
+          </div>
+          <div class="row g-2 align-items-end mt-1">
+            <div class="col-6"><label class="form-label small">Ajuste de exposição</label>
+              <select id="ajuste_exposicao" class="form-select form-select-sm" onchange="salvarConfig()">
+                <option value="-2">-2 (mais escuro)</option><option value="-1">-1</option>
+                <option value="0">0 (padrão)</option><option value="1">+1</option>
+                <option value="2">+2 (mais claro)</option></select></div>
+            <div class="col-6"><div class="form-check form-switch mb-1">
+              <input id="travar_exposicao" class="form-check-input" type="checkbox" onchange="salvarConfig()">
+              <label class="form-check-label small" for="travar_exposicao">Travar exposição e cor</label></div></div>
+          </div>
+          <div class="mb-3"></div>
+          <label class="form-label small">Fonte da imagem</label>
+          <input id="fonte" class="form-control form-control-sm mb-2"
+                 placeholder="upload | http://IP-DO-ESP32/capture | 0 (webcam)">
+          <label class="form-label small">Método de detecção</label>
+          <select id="modo" class="form-select form-select-sm mb-2">
+            <option value="referencia">Comparação com a caixa vazia (referência)</option>
+            <option value="cor">Cor do fundo da seção</option>
+          </select>
+          <div class="row g-2">
+            <div class="col"><label class="form-label small">Sensibilidade</label>
+              <input id="sensibilidade" type="number" class="form-control form-control-sm" min="5" max="150"></div>
+            <div class="col"><label class="form-label small">Vazio &lt; %</label>
+              <input id="limiar_vazio" type="number" class="form-control form-control-sm" min="0" max="100"></div>
+            <div class="col"><label class="form-label small">Cheio ≥ %</label>
+              <input id="limiar_cheio" type="number" class="form-control form-control-sm" min="0" max="100"></div>
+          </div>
+          <button class="btn btn-primary btn-sm mt-3" onclick="salvarConfig()">Salvar configuração</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const vista = $("vista"), cv = $("cv"), ctx = cv.getContext("2d");
+const COR = { vazio: "danger", parcial: "warning", cheio: "success" };
+const CAMPOS = ["fonte", "modo", "intervalo_s", "ajuste_exposicao", "sensibilidade", "limiar_vazio", "limiar_cheio"];
+let secoes = [], modo = null, ini = null, cfgCarregada = false;
+
+async function api(url, corpo) {
+  const r = await fetch(url, corpo === undefined ? {} :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+  return r.json();
+}
+const dica = t => $("dica").textContent = t || "";
+const badge = e => `<span class="badge text-bg-${COR[e] || "secondary"}">${e}</span>`;
+
+async function carregarSecoes() { secoes = await api("/api/secoes"); }
+async function salvarSecoes() { secoes = await api("/api/secoes", secoes); }
+
+function renderSecoes(lista) {
+  $("secoes").innerHTML = lista.map((s, i) => `
+    <div class="col-6 col-md-4">
+      <div class="sec card text-bg-${COR[s.estado] || "secondary"} h-100">
+        <div class="card-body p-2 position-relative">
+          <button class="btn-close btn-close-white position-absolute top-0 end-0 m-2" style="font-size:.6rem"
+                  title="remover" onclick="remover(${i})"></button>
+          <div class="fw-semibold" ondblclick="renomear(${i})">${s.nome}</div>
+          <div class="pct">${s.ocupacao == null ? "-" : Math.round(s.ocupacao) + "%"}</div>
+          <small class="text-uppercase">${s.estado || "sem leitura"}</small>
+        </div>
+      </div>
+    </div>`).join("") || `<div class="text-muted small">Nenhuma seção. Use “Nova seção” ou “Gerar grade”.</div>`;
+}
+
+async function atualizar() {
+  try {
+    const e = await api("/api/estado");
+    renderSecoes(e.secoes.length ? e.secoes : secoes.map(s => ({ nome: s.nome })));
+    $("hist").innerHTML = e.historico.map(h =>
+      `<tr><td class="ps-3">${h.hora}</td><td>${h.secao}</td><td>${badge(h.de)}</td><td>${badge(h.para)}</td></tr>`
+    ).join("") || `<tr><td colspan="4" class="ps-3 text-muted">sem mudanças registradas</td></tr>`;
+    const c = e.config;
+    $("status").textContent = e.erro ? `Erro: ${e.erro}` : "";
+    if (!cfgCarregada) {
+      for (const k of CAMPOS) $(k).value = c[k];
+      $("flash").checked = !!c.flash;
+      $("travar_exposicao").checked = !!c.travar_exposicao;
+      $("telegram_ativo").checked = !!c.telegram_ativo;
+      $("alerta_vazio_min").value = c.alerta_vazio_min;
+      $("offline_min").value = c.offline_min;
+      cfgCarregada = true;
+    }
+    renderTelegram(e.telegram);
+  } catch { $("status").textContent = "servidor offline"; }
+}
+
+function renderTelegram(t) {
+  let badge = "não configurado", cor = "secondary", info = "Crie o arquivo servidor/.env com TELEGRAM_TOKEN e reinicie o servidor.";
+  if (t.configurado && t.erro) { badge = "erro"; cor = "danger"; info = t.erro; }
+  else if (t.configurado && !t.chats.length) {
+    badge = "sem chat"; cor = "warning"; info = `Envie /start para @${t.bot || "seu bot"} no Telegram para vincular um chat.`;
+  } else if (t.configurado) {
+    badge = "conectado"; cor = "success"; info = `@${t.bot} · ${t.chats.length} chat(s): ${t.chats.join(", ")}`;
+  }
+  $("tg_badge").className = `badge text-bg-${cor} fw-normal`;
+  $("tg_badge").textContent = badge;
+  $("tg_info").textContent = info;
+}
+async function salvarTelegram() {
+  await api("/api/telegram/config", {
+    telegram_ativo: $("telegram_ativo").checked,
+    alerta_vazio_min: $("alerta_vazio_min").value, offline_min: $("offline_min").value });
+  $("tg_msg").className = "small mt-2 text-success"; $("tg_msg").textContent = "Alertas salvos.";
+}
+async function enviarStatus() {
+  $("tg_msg").className = "small mt-2 text-muted"; $("tg_msg").textContent = "Enviando...";
+  const r = await api("/api/telegram/status", {});
+  $("tg_msg").className = `small mt-2 ${r.ok ? "text-success" : "text-danger"}`;
+  $("tg_msg").textContent = r.ok ? `Status enviado para ${r.enviados} chat(s).` : `Erro: ${r.erro}`;
+}
+
+async function salvarConfig() {
+  const d = {};
+  for (const k of CAMPOS) d[k] = $(k).value;
+  d.flash = $("flash").checked;
+  d.travar_exposicao = $("travar_exposicao").checked;
+  await api("/api/config", d); dica("Configuração salva.");
+}
+async function calibrar() {
+  const r = await api("/api/calibrar", {});
+  dica(r.ok ? "Referência salva: a imagem atual foi registrada como CAIXA VAZIA." : "Erro: " + r.erro);
+  if (r.ok) { $("modo").value = "referencia"; $("travar_exposicao").checked = true; salvarConfig(); }
+}
+function ativar(m, t) { modo = m; vista.classList.add("ativo"); dica(t); }
+function desativar() { modo = null; ini = null; vista.classList.remove("ativo"); limpar(); }
+const modoDesenho = () => ativar("desenho", "Arraste sobre a imagem para desenhar a seção.");
+const modoAmostra = () => ativar("amostra", "Clique no FUNDO vazio de uma seção para registrar a cor.");
+async function remover(i) { secoes.splice(i, 1); await salvarSecoes(); }
+async function renomear(i) {
+  const n = prompt("Nome da seção:", secoes[i].nome); if (!n) return;
+  if (secoes.some((s, j) => j !== i && s.nome === n)) return dica(`Já existe uma seção chamada “${n}”.`);
+  secoes[i].nome = n; await salvarSecoes();
+}
+async function grade() {
+  const t = prompt("Linhas x colunas (ex.: 2x3):", "2x2"); if (!t) return;
+  const [l, c] = t.toLowerCase().split("x").map(Number); if (!l || !c) return;
+  const m = 0.02, w = (1 - m * (c + 1)) / c, h = (1 - m * (l + 1)) / l; secoes = [];
+  for (let i = 0; i < l; i++) for (let j = 0; j < c; j++)
+    secoes.push({ nome: String.fromCharCode(65 + i) + (j + 1), x: m + j * (w + m), y: m + i * (h + m), w, h });
+  await salvarSecoes(); dica(`Grade ${l}x${c} criada.`);
+}
+
+function pos(ev) { const r = cv.getBoundingClientRect(); return { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height }; }
+function limpar() { cv.width = cv.clientWidth; cv.height = cv.clientHeight; ctx.clearRect(0, 0, cv.width, cv.height); }
+cv.addEventListener("mousedown", async ev => {
+  if (modo === "desenho") ini = pos(ev);
+  else if (modo === "amostra") {
+    const r = await api("/api/cor", pos(ev)); desativar();
+    dica(r.ok ? `Cor do fundo registrada (HSV ${r.cor_hsv.join(", ")}). Método: cor do fundo.` : "Erro: " + r.erro);
+    if (r.ok) $("modo").value = "cor";
+  }
+});
+cv.addEventListener("mousemove", ev => {
+  if (modo !== "desenho" || !ini) return;
+  const p = pos(ev); limpar(); ctx.strokeStyle = "#0d6efd"; ctx.lineWidth = 3; ctx.setLineDash([8, 5]);
+  ctx.strokeRect(ini.x * cv.width, ini.y * cv.height, (p.x - ini.x) * cv.width, (p.y - ini.y) * cv.height);
+});
+cv.addEventListener("mouseup", async ev => {
+  if (modo !== "desenho" || !ini) return;
+  const p = pos(ev), x = Math.min(ini.x, p.x), y = Math.min(ini.y, p.y), w = Math.abs(p.x - ini.x), h = Math.abs(p.y - ini.y);
+  desativar();
+  if (w < 0.03 || h < 0.03) return dica("Seção muito pequena, tente novamente.");
+  let k = secoes.length + 1; while (secoes.some(s => s.nome === "S" + k)) k++;
+  const nome = prompt("Nome da seção:", "S" + k); if (!nome) return dica("");
+  if (secoes.some(s => s.nome === nome)) return dica(`Já existe uma seção chamada “${nome}”. Escolha outro nome.`);
+  secoes.push({ nome, x, y, w, h }); await salvarSecoes(); dica(`Seção “${nome}” criada.`);
+});
+
+carregarSecoes().then(atualizar);
+setInterval(atualizar, 1000);
+</script>
+</body>
+</html>

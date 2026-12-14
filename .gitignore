@@ -1,0 +1,24 @@
+# material de entrega da disciplina (relatorio, PDF, diagramas)
+entrega/
+
+# segredos: token do Telegram e dados da rede Wi-Fi
+.env
+servidor/.env
+firmware/**/secrets.h
+
+# dados locais gerados pelo servidor
+servidor/config.json
+servidor/referencia.png
+servidor/historico.csv
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# editores / sistema
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
